@@ -124,16 +124,13 @@ order by user_id
         plt.show()
     
     def user_profile(self, df_filtered):
-        #создадим новый датафрейм
-        user_df = pd.DataFrame()
+        """Собирает профили и пересчитывает интервалы по очищенным заказам."""
+        df_filtered = df_filtered.sort_values(["order_ts", "order_id"])
+        order_dates = df_filtered["order_dt"].dt.normalize()
+        df_filtered["days_since_prev"] = (
+            order_dates.groupby(df_filtered["user_id"]).diff().dt.days.astype("Int16")
+        )
 
-        #отсортируем данные по времени совершения заказа
-        df_filtered = df_filtered.sort_values("order_ts")
-
-        #запишем user_id 
-        user_df['user_id'] = df_filtered['user_id'].drop_duplicates()
-
-        #выделим дату первого заказа и последнего, устройство первого заказа, регион первого заказа
         user_df = df_filtered.groupby("user_id", as_index=False).agg(
             first_order_date=("order_dt", "min"),
             last_order_date=("order_dt", "max"),
@@ -150,6 +147,11 @@ order by user_id
 
         return user_df
     
+    def filter_profiles(self, user_df):
+        """Оставляет профили с числом заказов не выше 99-го перцентиля."""
+        profile_p99 = user_df["order_count"].quantile(0.99)
+        return user_df.loc[user_df["order_count"] <= profile_p99]
+
     def retention_by_segment(self, user_df, segment_col):
         user_count = user_df[segment_col].value_counts()
         user_count_share = user_df[segment_col].value_counts(normalize=True)
@@ -159,6 +161,16 @@ order by user_id
 
         return user_count, user_count_share, user_more_than2, user_more_than2_share
     
+    def retention_by_weekday(self, user_df):
+        """Возвращает долю повторных покупателей по дню первого заказа."""
+        weekday_names = (
+            "понедельник", "вторник", "среда", "четверг",
+            "пятница", "суббота", "воскресенье",
+        )
+        weekday = user_df["first_order_date"].dt.dayofweek
+        weekday_rates = user_df.groupby(weekday)["is_two"].mean()
+        return weekday_rates.rename(index=dict(enumerate(weekday_names)))
+
     def plot_retention(self, retention, segment_col):
         retention.plot.bar(figsize=(12, 5))
 

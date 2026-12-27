@@ -8,16 +8,8 @@ def main():
     rates = processor.load_kz_data("data/final_tickets_tenge_df.csv")
     clean_orders = processor.prework_with_data(orders, rates)
 
-    # Пересчитываем интервалы по заказам, оставшимся после очистки.
-    clean_orders = clean_orders.sort_values(["order_ts", "order_id"])
-    order_dates = clean_orders["order_dt"].dt.normalize()
-    clean_orders["days_since_prev"] = (
-        order_dates.groupby(clean_orders["user_id"]).diff().dt.days.astype("Int16")
-    )
-
     user_df = processor.user_profile(clean_orders)
-    profile_p99 = user_df["order_count"].quantile(0.99)
-    profiles = user_df.loc[user_df["order_count"] <= profile_p99]
+    profiles = processor.filter_profiles(user_df)
 
     _, _, _, device_rates = processor.retention_by_segment(
         profiles, "first_order_device"
@@ -35,12 +27,7 @@ def main():
         ("Регион первого мероприятия (топ-10)", top_region_rates),
     )
 
-    weekday = profiles["first_order_date"].dt.dayofweek
-    weekday_rates = profiles.groupby(weekday)["is_two"].mean()
-    weekday_names = (
-        "понедельник", "вторник", "среда", "четверг",
-        "пятница", "суббота", "воскресенье",
-    )
+    weekday_rates = processor.retention_by_weekday(profiles)
     best_day = weekday_rates.idxmax()
     lowest_day = weekday_rates.idxmin()
 
@@ -73,11 +60,11 @@ def main():
 
     print(
         f"День первого заказа с наибольшей долей — "
-        f"{weekday_names[best_day]} ({weekday_rates.loc[best_day]:.2%})"
+        f"{best_day} ({weekday_rates.loc[best_day]:.2%})"
     )
     print(
         f"День первого заказа с наименьшей долей — "
-        f"{weekday_names[lowest_day]} ({weekday_rates.loc[lowest_day]:.2%})"
+        f"{lowest_day} ({weekday_rates.loc[lowest_day]:.2%})"
     )
 
     print("\nПроверка продуктовых гипотез")
